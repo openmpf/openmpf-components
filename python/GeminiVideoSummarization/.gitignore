@@ -1,0 +1,34 @@
+# Local environments, packaging output, and caches.
+.venv/
+.vscode/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.coverage*
+htmlcov/
+*.log
+
+# Local benchmarking tools, datasets, and generated reports.
+/video_data.zip
+/_*.py
+/_*.txt
+/_*.json
+/tests/_*.py
+/tests/_*.txt
+/tests/_*.json
+/tests/model_results/
+/tests/memory_plots/
+/tests/speaker_experiment/
+/tests/test.csv/
+/tests/tmp*
+/gemini_video_summarization_component/data/_*
+/CODEX_HANDOFF.md
+
+# Keep only the small fixtures used by the maintained tests.
+/tests/data/*
+!/tests/data/NOTICE
+!/tests/data/cat.mp4
+!/tests/data/dog.mp4
+!/tests/data/short.mp4

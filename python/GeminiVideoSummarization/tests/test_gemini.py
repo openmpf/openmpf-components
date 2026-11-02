@@ -23,15 +23,18 @@
 # See the License for the specific language governing permissions and       #
 # limitations under the License.                                            #
 #############################################################################
-
+import base64
 import json
 import logging
 import os
 import sys
-from pathlib import Path
-
 import unittest
 import unittest.mock
+from pathlib import Path
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
 
 # Add gemini_video_summarization_component to path.
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
@@ -253,6 +256,271 @@ DRONE_VIDEO_PROPERTIES = {
 }
 
 class TestGemini(unittest.TestCase):
+
+    @unittest.mock.patch.dict(os.environ, {'OPENAI_DEFAULT_SUPPORTS_AUDIO': 'auto'})
+    def test_audio_capability_is_configurable_for_model_names_and_aliases(self):
+        supports = GeminiVideoSummarizationComponent._model_supports_audio_input
+        for name in ('google/gemma-4-12B-it', 'google/gemma-4-E4B-it', 'google/gemma-4-E2B-it'):
+            with self.subTest(model=name):
+                self.assertTrue(supports(name))
+                self.assertFalse(supports(name, 'false'))
+        for name in ('video-summarizer', 'another-org/another-model', 'google/gemma-4-31B-it'):
+            with self.subTest(model=name):
+                self.assertFalse(supports(name))
+                self.assertTrue(supports(name, 'true'))
+        with self.assertRaisesRegex(mpf.DetectionException, 'OPENAI_SUPPORTS_AUDIO'):
+            supports('video-summarizer', 'sometimes')
+        with unittest.mock.patch.dict(os.environ, {'OPENAI_DEFAULT_SUPPORTS_AUDIO': 'true'}):
+            self.assertTrue(supports('video-summarizer'))
+            self.assertFalse(supports('video-summarizer', 'false'))
+
+    def test_job_model_overrides_deployment_default(self):
+        from gemini_video_summarization_component.gemini_video_summarization_component import JobConfig
+        with unittest.mock.patch.dict(os.environ, {'OPENAI_DEFAULT_MODEL_NAME': 'video-summarizer'}):
+            self.assertEqual(JobConfig({}).model_name, 'video-summarizer')
+            self.assertEqual(JobConfig({'MODEL_NAME': ''}).model_name, 'video-summarizer')
+            self.assertEqual(JobConfig({'MODEL_NAME': 'another-org/model'}).model_name, 'another-org/model')
+
+    def test_encodes_sampled_video_frames_as_webp(self):
+        frame_one = np.zeros((4, 4, 3), dtype=np.uint8)
+        frame_two = np.full((4, 4, 3), 255, dtype=np.uint8)
+
+        data_url = GeminiVideoSummarizationComponent._encode_webp_frame_sequence_as_data_url([
+            (0.0, frame_one),
+            (0.5, frame_two),
+        ])
+
+        prefix = 'data:video/jpeg;base64,'
+        self.assertTrue(data_url.startswith(prefix))
+        encoded_frames = data_url[len(prefix):].split(',')
+        self.assertEqual(2, len(encoded_frames))
+        for encoded_frame in encoded_frames:
+            frame_bytes = base64.b64decode(encoded_frame)
+            self.assertEqual(b'RIFF', frame_bytes[:4])
+            self.assertEqual(b'WEBP', frame_bytes[8:12])
+
+    def test_openai_compatible_api_uses_webp_video_automatically(self):
+        component = GeminiVideoSummarizationComponent()
+        job = mpf.VideoJob(
+            'webp video job',
+            str(TEST_DATA / 'short.mp4'),
+            0,
+            30,
+            {
+                **job_properties,
+                'ENABLE_AUDIO': '0',
+                'ENABLE_TIMELINE': '0',
+            },
+            SHORT_VIDEO_PROPERTIES)
+        preprocessed_video = {
+            'path': None,
+            'video_data_url': 'data:video/jpeg;base64,frame-one,frame-two',
+            'frame_timestamps': [0.0, 0.5],
+            'fps': 2.0,
+            'duration_seconds': 1.0,
+            'original_duration_seconds': 1.0,
+            'original_fps': 30.0,
+            'source_frame_count': 31,
+            'preprocess_mode': 'webp_frame_sequence',
+            'delete_video': False,
+            'keep_temp_media': False,
+        }
+        response = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='response text'))])
+        openai_client = unittest.mock.MagicMock()
+        openai_client.chat.completions.create.return_value = response
+        config = SimpleNamespace(
+            application_credentials='',
+            base_url='http://vllm:8000/v1')
+
+        with unittest.mock.patch(
+                'gemini_video_summarization_component.gemini_video_summarization_component.OpenAI',
+                return_value=openai_client), unittest.mock.patch.object(
+                    component,
+                    '_preprocess_video_for_model',
+                    return_value=preprocessed_video) as preprocess, unittest.mock.patch.object(
+                        component,
+                        '_build_preprocessed_timing_prompt',
+                        return_value='timing'), unittest.mock.patch.object(
+                            component,
+                            '_get_feed_forward_speech_summary_tracks',
+                            return_value=[]):
+            result = component._openai_response(
+                job, 'prompt', OPENAI_MODEL_NAME, 2.0, config=config)
+
+        self.assertEqual('response text', result)
+        preprocess.assert_called_once_with(job, use_webp_frame_sequence=True)
+        request = openai_client.chat.completions.create.call_args.kwargs
+        video_url = request['messages'][0]['content'][0]['video_url']['url']
+        self.assertTrue(video_url.startswith('data:video/jpeg;base64,'))
+        self.assertEqual(-1, request['extra_body']['media_io_kwargs']['video']['num_frames'])
+        self.assertEqual([0, 15], request['extra_body']['media_io_kwargs']['video']['frames_indices'])
+        self.assertEqual(30.0, request['extra_body']['media_io_kwargs']['video']['fps'])
+        self.assertEqual(0.1, request['temperature'])
+
+    def test_preprocessing_prompt_preserves_source_clock(self):
+        build = GeminiVideoSummarizationComponent._build_preprocessed_timing_prompt
+        self.assertEqual('', build({'preprocess_mode': 'source_mp4_direct'}))
+        self.assertIn('sampled at 1.000 FPS', build({'fps': 1.0}))
+        adaptive = {'fps': 1.0, 'uses_source_clock': True,
+                    'embedding_profile': {'selected_frame_count': 30}}
+        prompt = build(adaptive)
+        self.assertIn('nonuniform times', prompt)
+        self.assertIn('original segment clock', prompt)
+        self.assertNotIn('map them back', prompt)
+        self.assertNotIn('timeline', build(adaptive, include_timestamp_instructions=False))
+
+    def test_uniform_default_does_not_initialize_embedding_backend(self):
+        component = GeminiVideoSummarizationComponent()
+        job = mpf.VideoJob('uniform', 'video.mp4', 750, 1499, {}, {'FPS': '25'})
+        with unittest.mock.patch.object(component, '_read_selected_source_frames',
+                                       return_value=[(0.0, np.zeros((2, 2, 3)))]) as read, \
+                unittest.mock.patch('gemini_video_summarization_component.'
+                                    'gemini_video_summarization_component.EmbeddingProfiler') as profiler:
+            result = component._collect_preprocessed_frames(job)
+        profiler.assert_not_called()
+        self.assertEqual(list(range(0, 750, 25)), result['source_frame_indices'])
+        self.assertEqual({}, result['embedding_profile'])
+        self.assertEqual(0.0, result['embedding_profile_seconds'])
+        self.assertEqual(tuple(range(0, 750, 25)), read.call_args.args[1])
+
+    def test_selected_frames_retain_clip_local_original_timestamps(self):
+        component = GeminiVideoSummarizationComponent()
+        job = mpf.VideoJob('second segment', 'video.mp4', 300, 329, {}, {'FPS': '30'})
+        frames = [np.full((2, 2, 3), i, dtype=np.uint8) for i in range(30)]
+        reader = unittest.mock.MagicMock()
+        reader.read.side_effect = [(True, frame) for frame in frames]
+        with unittest.mock.patch('gemini_video_summarization_component.'
+                                'gemini_video_summarization_component.mpf_util.VideoCapture',
+                                return_value=reader):
+            selected = component._read_selected_source_frames(job, (0, 4, 29), 30.0)
+        self.assertEqual([0, 4 / 30, 29 / 30], [t for t, _ in selected])
+        self.assertEqual([0, 4, 29], [int(frame[0, 0, 0]) for _, frame in selected])
+        reader.release.assert_called_once()
+
+    def test_enabled_profiler_preserves_selected_metadata_and_audio_setting(self):
+        from gemini_video_summarization_component.embedding_profiler import EmbeddingProfilerConfig
+        component = GeminiVideoSummarizationComponent()
+        job = mpf.VideoJob('adaptive', 'video.mp4', 300, 389,
+                           {'ENABLE_EMBEDDING_PROFILER': '1', 'ENABLE_AUDIO': '0'}, {'FPS': '30'})
+        profiler = unittest.mock.MagicMock()
+        profiler.config = EmbeddingProfilerConfig()
+        profiler.profile.return_value = SimpleNamespace(
+            selected_source_indices=(0, 14, 89),
+            metadata={'frame_budget': 3, 'profile_seconds': 2.5})
+        component._embedding_profiler = profiler
+        frames = [(i / 30, np.zeros((2, 2, 3), dtype=np.uint8)) for i in (0, 14, 89)]
+        with unittest.mock.patch.object(component, '_read_selected_source_frames', return_value=frames), \
+                unittest.mock.patch.object(component, '_get_ffmpeg_path', return_value='/ffmpeg'):
+            result = component._preprocess_video_for_model(job, use_webp_frame_sequence=True)
+        profiler.profile.assert_called_once_with(
+            'video.mp4', 300, 389, 30.0, 1.0, ffmpeg_path='/ffmpeg', has_audio=False)
+        self.assertEqual([0, 14, 89], result['source_frame_indices'])
+        self.assertEqual([0, 14 / 30, 89 / 30], result['frame_timestamps'])
+        self.assertEqual(3.0, result['duration_seconds'])
+        self.assertEqual(2.5, result['embedding_profile_seconds'])
+        self.assertTrue(result['uses_source_clock'])
+
+    def test_embedding_requires_timestamped_frame_backend(self):
+        component = GeminiVideoSummarizationComponent()
+        job = SimpleNamespace(job_properties={'ENABLE_EMBEDDING_PROFILER': '1'})
+        with unittest.mock.patch.object(component, '_collect_preprocessed_frames') as collect:
+            with self.assertRaisesRegex(ValueError, 'timestamped WebP'):
+                component._preprocess_video_for_model(job)
+        collect.assert_not_called()
+
+    def test_original_clock_response_is_not_remapped(self):
+        component = GeminiVideoSummarizationComponent()
+        component._last_preprocessed_uses_source_clock = True
+        component._last_preprocessed_frame_timestamps = [0, 0.1, 9.9]
+        component._last_preprocessed_fps = 1
+        response = {'video_event_timeline': [
+            {'timestamp_start': '0:09', 'timestamp_end': '0:11', 'description': 'End'}]}
+        component._remap_response_timestamps_from_preprocessed_video(response, 10)
+        # Bounds checking handles an invalid end; source-clock values must never be warped.
+        self.assertEqual('0:11', response['video_event_timeline'][0]['timestamp_end'])
+
+    def test_openai_splits_long_jobs_independently_and_synthesizes_once(self):
+        from gemini_video_summarization_component.gemini_video_summarization_component import JobConfig
+
+        # Both video-only and audio-enabled requests use the same 30-second cap.
+        for enable_audio in ('0', '1'):
+            with self.subTest(enable_audio=enable_audio):
+                component = GeminiVideoSummarizationComponent()
+                job = mpf.VideoJob(
+                    'supplied workflow segment', 'video.mp4', 250, 2499,
+                    {**job_properties, 'ENABLE_AUDIO': enable_audio, 'ENABLE_TIMELINE': '0'},
+                    {**DRONE_VIDEO_PROPERTIES, 'FPS': '25.0'})
+                response_text = json.dumps({'video_summary': 'An independent segment.'})
+                config = JobConfig(job.job_properties, job.media_properties)
+                with unittest.mock.patch.object(
+                        GeminiVideoSummarizationComponent, '_openai_single_response',
+                        autospec=True, return_value=response_text) as requests, \
+                        unittest.mock.patch.object(
+                            component, '_synthesize_segment_summaries',
+                            return_value='The entire supplied video.') as synthesis:
+                    result = component._openai_response(job, 'prompt', OPENAI_MODEL_NAME, 1.0, config)
+                self.assertEqual('The entire supplied video.', json.loads(result)['video_summary'])
+                self.assertEqual(3, requests.call_count)
+                ranges = sorted((call.args[1].start_frame, call.args[1].stop_frame)
+                                for call in requests.call_args_list)
+                self.assertEqual([(250, 999), (1000, 1749), (1750, 2499)], ranges)
+                for call in requests.call_args_list:
+                    self.assertEqual('prompt', call.args[2])
+                    self.assertEqual(enable_audio, call.args[1].job_properties['ENABLE_AUDIO'])
+                synthesis.assert_called_once()
+
+    def test_workflow_segment_audio_uses_source_offset_and_inclusive_frame_count(self):
+        component = GeminiVideoSummarizationComponent()
+        for start, stop, fps, expected_start, expected_duration in (
+                (750, 1499, 25.0, '30.000000', '30.000000'),
+                (899, 1797, 29.97, '29.996663', '29.996663'),
+                (1500, 1581, 25.0, '60.000000', '3.280000')):
+            with self.subTest(start=start, stop=stop, fps=fps):
+                job = mpf.VideoJob('workflow segment', 'video.mp4', start, stop,
+                                   job_properties, {**DRONE_VIDEO_PROPERTIES, 'FPS': str(fps)})
+                self.assertEqual(
+                    ['-ss', expected_start, '-t', expected_duration, '-i', 'video.mp4'],
+                    component._build_ffmpeg_audio_input_args(job, fps, stop - start + 1))
+
+    def test_workflow_segment_timeline_gets_source_offset_once(self):
+        component = GeminiVideoSummarizationComponent()
+        job = mpf.VideoJob(
+            'second workflow segment', 'video.mp4', 750, 1499,
+            {**job_properties, 'ENABLE_TIMELINE': '1'},
+            {**DRONE_VIDEO_PROPERTIES, 'FPS': '25.0'})
+        response = json.dumps({
+            'video_summary': 'The second segment.',
+            'video_event_timeline': [
+                {'timestamp_start': '0:00', 'timestamp_end': '0:30', 'description': 'An event.'}]})
+        tracks = list(self.run_patched_job(component, job, response))
+        self.assertEqual(2, len(tracks))
+        for track in tracks:
+            self.assertEqual((750, 1499), (track.start_frame, track.stop_frame))
+            self.assertEqual('750-1499', track.detection_properties['SEGMENT ID'])
+            self.assertIn(750, track.frame_locations)
+            self.assertIn(1499, track.frame_locations)
+
+    def test_response_schema_validation_survives_chunking_removal(self):
+        component = GeminiVideoSummarizationComponent()
+        for payload in ([], {}, {'video_summary': ''}, {'video_summary': '   '}, {'video_summary': 7}):
+            with self.subTest(payload=payload):
+                attempts = {'base': 0, 'timeline': 0}
+                _, error = component._check_response(attempts, 1, json.dumps(payload))
+                self.assertIsNotNone(error)
+                self.assertEqual(1, attempts['base'])
+
+    def test_workflow_timeline_rejects_missing_text_and_negative_local_time(self):
+        component = GeminiVideoSummarizationComponent()
+        for event in (
+                {'timestamp_start': '0:00', 'timestamp_end': '0:30'},
+                {'timestamp_start': '0:00', 'timestamp_end': '0:30', 'description': 7},
+                {'timestamp_start': '-1:59', 'timestamp_end': '0:30', 'description': 'An event.'}):
+            with self.subTest(event=event):
+                attempts = {'base': 0, 'timeline': 0}
+                error = component._check_timeline(-1, attempts, 1, 30.0, 60.0, [event])
+                self.assertIsNotNone(error)
+                self.assertEqual(1, attempts['timeline'])
 
     def run_patched_job(self, component, job, response):
         patch_path = (

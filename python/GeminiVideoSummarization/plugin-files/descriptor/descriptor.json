@@ -36,15 +36,27 @@
                 },
                 {
                     "name": "OPENAI_BASE_URL",
-                    "description": "Optional base URL for an OpenAI-compatible API service such as vLLM. Leave empty to use the OpenAI client default.",
+                    "description": "Optional base URL for an OpenAI-compatible service such as the LiteLLM gateway or vLLM. Leave empty to use the OpenAI client default.",
                     "type": "STRING",
                     "defaultValue": ""
                 },
                 {
+                    "name": "OPENAI_MAX_CONCURRENT_REQUESTS",
+                    "description": "Maximum simultaneous OpenAI requests for one video job. Independent segments contain at most 30 seconds of source media. Final chronological summary synthesis runs after all segments finish. Concurrent jobs each have their own limit.",
+                    "type": "INT",
+                    "defaultValue": "3"
+                },
+                {
                     "name": "MODEL_NAME",
-                    "description": "The model to use for inference.",
+                    "description": "Model ID or served alias exposed by the configured endpoint. Empty uses the OpenAI deployment's OPENAI_DEFAULT_MODEL_NAME when configured. An explicit job value takes precedence over that default and must match a model served by the endpoint.",
                     "type": "STRING",
-                    "defaultValue": "gemma-4-12b"
+                    "defaultValue": ""
+                },
+                {
+                    "name": "OPENAI_SUPPORTS_AUDIO",
+                    "description": "Audio input capability: auto uses OPENAI_DEFAULT_SUPPORTS_AUDIO if set, otherwise recognizes supported Gemma variants; true enables audio for other capable models or aliases; false selects video-only input. ENABLE_AUDIO must also be enabled.",
+                    "type": "STRING",
+                    "defaultValue": "auto"
                 },
                 {
                     "name": "APPLICATION_CREDENTIALS",
@@ -84,7 +96,7 @@
                 },
                 {
                     "name": "GENERATION_MAX_ATTEMPTS",
-                    "description": "Two kinds of checks are performed on the model response: 1) response is not empty and has valid JSON in the correct format, and 2) the response timeline falls within the video segment length determined by the model. Each check has a separate counter. This value specifies the maximum number of attempts for each check. Each failed check results in another attempt to regenerate the response.",
+                    "description": "Maximum validation attempts per segment and for final summary synthesis. Segment JSON and timeline checks have separate counters. Invalid output retries only that segment or the final text request.",
                     "type": "INT",
                     "defaultValue": "5"
                 },
@@ -96,19 +108,19 @@
                 },
                 {
                     "name": "TARGET_SEGMENT_LENGTH",
-                    "description": "Default segment length is 120 seconds. Set to -1 to disable segmenting the video.",
+                    "description": "Disable Workflow Manager segmentation by default. The component splits OpenAI video requests into independent segments of at most 30 seconds and returns one summary for the supplied job.",
                     "type": "INT",
-                    "defaultValue": "120"
+                    "defaultValue": "-1"
                 },
                 {
                     "name": "VFR_TARGET_SEGMENT_LENGTH",
-                    "description": "Default segment length is 120 seconds. Set to -1 to disable segmenting the video.",
+                    "description": "Disable Workflow Manager segmentation by default. The component splits OpenAI video requests into independent segments of at most 30 seconds and returns one summary for the supplied job.",
                     "type": "INT",
-                    "defaultValue": "120"
+                    "defaultValue": "-1"
                 },
                 {
                     "name": "SEGMENT_LENGTH_SPECIFICATION",
-                    "description": "The value for determining how to interpret TARGET_SEGMENT_LENGTH, VFR_TARGET_SEGMENT_LENGTH, MIN_SEGMENT_LENGTH, and VFR_MIN_SEGMENT_LENGTH. The value has to be SECONDS for this component.",
+                    "description": "Units for Workflow Manager segmentation when enabled. This does not change the component's internal 30-second OpenAI request limit.",
                     "type": "STRING",
                     "defaultValue": "SECONDS"
                 },
@@ -131,40 +143,52 @@
                     "defaultValue": "1.0"
                 },
                 {
-                    "name": "MOTION_EMPHASIS_SCORE_FPS",
-                    "description": "Maximum FPS used when computing motion scores. PROCESS_FPS controls regular output sampling. The effective score FPS is at least PROCESS_FPS and at most the source FPS. Leave empty to use source FPS.",
+                    "name": "ENABLE_EMBEDDING_PROFILER",
+                    "description": "Select original frames using EmbeddingGemma 2. Disabled uses uniform sampling. Requires an OpenAI-compatible OPENAI_BASE_URL with timestamped WebP sequences.",
+                    "type": "BOOLEAN",
+                    "defaultValue": "false"
+                },
+                {
+                    "name": "EMBEDDING_MODEL",
+                    "description": "Embedding model for optional audiovisual frame selection.",
+                    "type": "STRING",
+                    "defaultValue": "google/embeddinggemma-2"
+                },
+                {
+                    "name": "EMBEDDING_SERVER_URL",
+                    "description": "Optional embedding HTTP endpoint ending in /embed. Empty loads the optional local backend.",
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                {
+                    "name": "EMBEDDING_DEVICE",
+                    "description": "Device for the optional local embedding backend.",
+                    "type": "STRING",
+                    "defaultValue": "cpu"
+                },
+                {
+                    "name": "EMBEDDING_PROFILE_FPS",
+                    "description": "Candidate FPS inspected by the embedding profiler, capped at source FPS. This does not increase the summarizer frame budget. FPS times window seconds must not exceed 48.",
                     "type": "FLOAT",
-                    "defaultValue": "5.0"
+                    "defaultValue": "12.0"
                 },
                 {
-                    "name": "MOTION_EMPHASIS_SCORE_WIDTH",
-                    "description": "Maximum frame width used for motion-score calculations. Frames wider than this are downscaled only for grayscale differencing; the supplied model video remains full resolution. Set to 0 to score at original size.",
-                    "type": "INT",
-                    "defaultValue": "320"
-                },
-                {
-                    "name": "MOTION_EMPHASIS_THRESHOLD",
-                    "description": "Motion score threshold used to identify motion-focus ranges. Leave empty to use MOTION_EMPHASIS_PERCENTILE instead.",
+                    "name": "EMBEDDING_WINDOW_SECONDS",
+                    "description": "Duration of each embedding window. Default four seconds at 12 FPS retains up to 48 frames.",
                     "type": "FLOAT",
-                    "defaultValue": "5.0"
+                    "defaultValue": "4.0"
                 },
                 {
-                    "name": "MOTION_EMPHASIS_PERCENTILE",
-                    "description": "Percentile used to choose the motion score threshold when MOTION_EMPHASIS_THRESHOLD is empty. Motion points at or above the computed threshold are summarized as motion-focus ranges in the prompt.",
+                    "name": "EMBEDDING_WINDOW_OVERLAP_SECONDS",
+                    "description": "Overlap between embedding windows; must be smaller than the window duration.",
                     "type": "FLOAT",
-                    "defaultValue": "90.0"
+                    "defaultValue": "2.0"
                 },
                 {
-                    "name": "MOTION_EMPHASIS_NEIGHBOR_FRAMES",
-                    "description": "Number of sampled-frame intervals to pad before and after each high-motion point when building motion-focus ranges. This does not duplicate frames.",
-                    "type": "INT",
-                    "defaultValue": "0"
-                },
-                {
-                    "name": "MOTION_FOCUS_MAX_RANGES",
-                    "description": "Maximum number of motion-focus ranges to include in the prompt. Set to 0 to disable motion-focus hints.",
-                    "type": "INT",
-                    "defaultValue": "40"
+                    "name": "EMBEDDING_COVERAGE_FRACTION",
+                    "description": "Fraction of the existing PROCESS_FPS frame budget reserved for temporal coverage; remaining frames favor semantically relevant or novel windows.",
+                    "type": "FLOAT",
+                    "defaultValue": "0.5"
                 },
                 {
                     "name": "ENABLE_TIMELINE",

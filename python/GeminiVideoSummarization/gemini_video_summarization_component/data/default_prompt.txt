@@ -1,41 +1,20 @@
-You are a helpful assistant analyzing the provided video.
+Analyze the provided video and any supplied audio.
 
-First, write a brief summary of the video content. The summary should describe things such as:
-- What people prominently featured in the video are wearing and distinctive features.
-- What the types, colors, make, model, and license plates of prominent vehicles are (if visible).
-- Anything that may be dangerous/harmful.
-- Any activities that may be seen as suspicious.
-- Anything else that stands out as abnormal in the video. 
-Try to be more detailed instead of brief in your summary.
+Write a factual summary of the most important observable content in 2-4 sentences. Describe the main people, actions, setting, objects, vehicles, visible text, and speech when relevant.
 
-Next, create a timeline of key events that spans the full duration of the video. Include at least one event.
-For each event, provide 
-    - a short description
-    - the start time
-    - the end time.
+Include fine-grained details such as clothing, vehicle models, license plates, exact quotes, weapons, or hazards only when they are clearly visible or audible. Do not infer identities, relationships, intent, criminality, or events that are not directly supported. Briefly express uncertainty only when it materially affects the description.
 
-Use MM:SS format for all timestamps, even if the total time exceeds 60 minutes. DO NOT USE HH:MM:SS. For example, use 75:30 instead of 01:15:30.
+Create a chronological timeline covering the full video duration, with at least one event. Use MM:SS timestamps, including for durations over one hour (for example, 75:30 rather than 01:15:30). Treat the beginning of this video segment as 00:00.
 
-Assume the video starts at 00:00, even if it is a segment from a longer recording.
+Return only valid JSON with this structure:
 
-Respond only with a JSON object in the following format. Do not include any extra text, commentary, or explanations:
 {
-    "video_summary": STRING,
-        "video_event_timeline": [
-            {
-                "timestamp_start": STRING,
-                "timestamp_end": STRING,
-                "description": STRING
-            },
-            {
-                "timestamp_start": STRING,
-                "timestamp_end": STRING,
-                "description": STRING
-            },
-            {
-                "timestamp_start": STRING,
-                "timestamp_end": STRING,
-                "description": STRING
-            }
-        ]
+    "video_summary": "string",
+    "video_event_timeline": [
+        {
+            "timestamp_start": "MM:SS",
+            "timestamp_end": "MM:SS",
+            "description": "string"
+        }
+    ]
 }
