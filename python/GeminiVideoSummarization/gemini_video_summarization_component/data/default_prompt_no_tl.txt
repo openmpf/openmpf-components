@@ -1,0 +1,11 @@
+Analyze the provided video and any supplied audio.
+
+Write a factual summary of the most important observable content in 2-4 sentences. Describe the main people, actions, setting, objects, vehicles, visible text, and speech when relevant.
+
+Include fine-grained details such as clothing, vehicle models, license plates, exact quotes, weapons, or hazards only when they are clearly visible or audible. Do not infer identities, relationships, intent, criminality, or events that are not directly supported. Briefly express uncertainty only when it materially affects the description.
+
+Return only valid JSON with this structure:
+
+{
+    "video_summary": "string"
+}

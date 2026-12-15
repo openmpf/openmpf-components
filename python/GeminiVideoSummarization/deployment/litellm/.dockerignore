@@ -1,0 +1,5 @@
+# The gateway image only needs its implementation and pinned dependencies.
+**
+!Dockerfile
+!requirements.txt
+!gateway.py

@@ -1,0 +1,235 @@
+{
+    "componentName": "GeminiVideoSummarization",
+    "componentVersion": "9.0",
+    "middlewareVersion": "9.0",
+    "sourceLanguage": "python",
+    "batchLibrary": "GeminiVideoSummarization",
+    "environmentVariables": [],
+    "algorithm": {
+        "name": "GeminiVideo",
+        "description": "Gemini prompt response generation.",
+        "actionType": "DETECTION",
+        "trackType": "TEXT",
+        "mediaTypes": "VIDEO",
+        "outputChangedCounter": 1,
+        "requiresCollection": {
+            "states": []
+        },
+        "providesCollection": {
+            "states": [
+                "DETECTION",
+                "DETECTION_TEXT",
+                "DETECTION_TEXT_GEMINI_VIDEO"
+            ],
+            "properties": [
+                {
+                    "name": "GENERATION_PROMPT_PATH",
+                    "description": "Path to a custom prompt file.",
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                {
+                    "name": "API",
+                    "description": "Backend API to use for model inference. OpenAI uses an OpenAI-compatible chat completion endpoint. Google uses Vertex AI/Gemini.",
+                    "type": "STRING",
+                    "defaultValue": "OpenAI"
+                },
+                {
+                    "name": "OPENAI_BASE_URL",
+                    "description": "Optional base URL for an OpenAI-compatible service such as the LiteLLM gateway or vLLM. Leave empty to use the OpenAI client default.",
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                {
+                    "name": "OPENAI_MAX_CONCURRENT_REQUESTS",
+                    "description": "Maximum simultaneous OpenAI requests for one video job. Independent segments contain at most 30 seconds of source media. Final chronological summary synthesis runs after all segments finish. Concurrent jobs each have their own limit.",
+                    "type": "INT",
+                    "defaultValue": "3"
+                },
+                {
+                    "name": "MODEL_NAME",
+                    "description": "Model ID or served alias exposed by the configured endpoint. Empty uses the OpenAI deployment's OPENAI_DEFAULT_MODEL_NAME when configured. An explicit job value takes precedence over that default and must match a model served by the endpoint.",
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                {
+                    "name": "OPENAI_SUPPORTS_AUDIO",
+                    "description": "Audio input capability: auto uses OPENAI_DEFAULT_SUPPORTS_AUDIO if set, otherwise recognizes supported Gemma variants; true enables audio for other capable models or aliases; false selects video-only input. ENABLE_AUDIO must also be enabled.",
+                    "type": "STRING",
+                    "defaultValue": "auto"
+                },
+                {
+                    "name": "APPLICATION_CREDENTIALS",
+                    "description": "Path to a credential file or the name of an environment variable containing credentials.",
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                {
+                    "name": "PROJECT_ID",
+                    "description": "The project identifier to access Vertex AI.",
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                {
+                    "name": "BUCKET_NAME",
+                    "description": "The name of the bucket to store data for the project.",
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                {
+                    "name": "LABEL_PREFIX",
+                    "description": "A prefix for labels.",
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                {
+                    "name": "LABEL_USER",
+                    "description": "The user accessing the Vertex AI.",
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                {
+                    "name": "LABEL_PURPOSE",
+                    "description": "The purpose of using the Vertex AI.",
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                {
+                    "name": "GENERATION_MAX_ATTEMPTS",
+                    "description": "Maximum validation attempts per segment and for final summary synthesis. Segment JSON and timeline checks have separate counters. Invalid output retries only that segment or the final text request.",
+                    "type": "INT",
+                    "defaultValue": "5"
+                },
+                {
+                    "name": "TIMELINE_CHECK_TARGET_THRESHOLD",
+                    "description": "Specifies the number of seconds that video events can occur before or after a segments' bounds. If exceeded, another attempt will be made to generate the output. Set to -1 to disable check.",
+                    "type": "INT",
+                    "defaultValue": "10"
+                },
+                {
+                    "name": "TARGET_SEGMENT_LENGTH",
+                    "description": "Disable Workflow Manager segmentation by default. The component splits OpenAI video requests into independent segments of at most 30 seconds and returns one summary for the supplied job.",
+                    "type": "INT",
+                    "defaultValue": "-1"
+                },
+                {
+                    "name": "VFR_TARGET_SEGMENT_LENGTH",
+                    "description": "Disable Workflow Manager segmentation by default. The component splits OpenAI video requests into independent segments of at most 30 seconds and returns one summary for the supplied job.",
+                    "type": "INT",
+                    "defaultValue": "-1"
+                },
+                {
+                    "name": "SEGMENT_LENGTH_SPECIFICATION",
+                    "description": "Units for Workflow Manager segmentation when enabled. This does not change the component's internal 30-second OpenAI request limit.",
+                    "type": "STRING",
+                    "defaultValue": "SECONDS"
+                },
+                {
+                    "name": "MERGE_TRACKS",
+                    "description": "In the context of videos, when set to true, attempt to merge tracks from the entire video.",
+                    "type": "BOOLEAN",
+                    "defaultValue": "false"
+                },
+                {
+                    "name": "QUALITY_SELECTION_PROPERTY",
+                    "description": "The detection property to be used to rank the quality of a track and the quality of the detections in a track. This property would be used, for example, to select the exemplar detection for a track.",
+                    "type": "STRING",
+                    "defaultValue": "EXEMPLAR"
+                },
+                {
+                    "name": "PROCESS_FPS",
+                    "description": "Specifies the target frames per second of video to supply to the model. The component never exceeds the source FPS. If this matches the source FPS, the component can avoid reencoding for compatible MP4 inputs.",
+                    "type": "FLOAT",
+                    "defaultValue": "1.0"
+                },
+                {
+                    "name": "ENABLE_EMBEDDING_PROFILER",
+                    "description": "Select original frames using EmbeddingGemma 2. Disabled uses uniform sampling. Requires an OpenAI-compatible OPENAI_BASE_URL with timestamped WebP sequences.",
+                    "type": "BOOLEAN",
+                    "defaultValue": "false"
+                },
+                {
+                    "name": "EMBEDDING_MODEL",
+                    "description": "Embedding model for optional audiovisual frame selection.",
+                    "type": "STRING",
+                    "defaultValue": "google/embeddinggemma-2"
+                },
+                {
+                    "name": "EMBEDDING_SERVER_URL",
+                    "description": "Optional embedding HTTP endpoint ending in /embed. Empty loads the optional local backend.",
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                {
+                    "name": "EMBEDDING_DEVICE",
+                    "description": "Device for the optional local embedding backend.",
+                    "type": "STRING",
+                    "defaultValue": "cpu"
+                },
+                {
+                    "name": "EMBEDDING_PROFILE_FPS",
+                    "description": "Candidate FPS inspected by the embedding profiler, capped at source FPS. This does not increase the summarizer frame budget. FPS times window seconds must not exceed 48.",
+                    "type": "FLOAT",
+                    "defaultValue": "12.0"
+                },
+                {
+                    "name": "EMBEDDING_WINDOW_SECONDS",
+                    "description": "Duration of each embedding window. Default four seconds at 12 FPS retains up to 48 frames.",
+                    "type": "FLOAT",
+                    "defaultValue": "4.0"
+                },
+                {
+                    "name": "EMBEDDING_WINDOW_OVERLAP_SECONDS",
+                    "description": "Overlap between embedding windows; must be smaller than the window duration.",
+                    "type": "FLOAT",
+                    "defaultValue": "2.0"
+                },
+                {
+                    "name": "EMBEDDING_COVERAGE_FRACTION",
+                    "description": "Fraction of the existing PROCESS_FPS frame budget reserved for temporal coverage; remaining frames favor semantically relevant or novel windows.",
+                    "type": "FLOAT",
+                    "defaultValue": "0.5"
+                },
+                {
+                    "name": "ENABLE_TIMELINE",
+                    "description": "When set to 1, generate a timeline of events for the video. When set to 0, does not generate a timeline.",
+                    "type": "INT",
+                    "defaultValue": "1"
+                }
+            ]
+        }
+    },
+    "actions": [
+        {
+            "name": "GEMMA VIDEO SUMMARIZATION ACTION",
+            "description": "Runs Gemini with a prompt for the provided video.",
+            "algorithm": "GeminiVideo",
+            "properties": []
+        }
+    ],
+    "tasks": [
+        {
+            "name": "GEMMA VIDEO SUMMARIZATION TASK",
+            "description": "Runs Gemini video summarization.",
+            "actions": [
+                "GEMMA VIDEO SUMMARIZATION ACTION"
+            ]
+        }
+    ],
+    "pipelines": [
+        {
+            "name": "GEMMA VIDEO SUMMARIZATION PIPELINE OPENAI",
+            "description": "Runs Gemma video summarization using the OpenAI API.",
+            "tasks": [
+                "GEMMA VIDEO SUMMARIZATION TASK"
+            ]
+        },
+        {
+            "name": "GEMMA VIDEO SUMMARIZATION PIPELINE GOOGLE",
+            "description": "Runs Gemma video summarization using the Google API.",
+            "tasks": [
+                "GEMMA VIDEO SUMMARIZATION TASK"
+            ]
+        }
+    ]
+}

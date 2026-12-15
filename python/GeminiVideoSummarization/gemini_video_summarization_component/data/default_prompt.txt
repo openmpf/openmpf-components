@@ -1,0 +1,20 @@
+Analyze the provided video and any supplied audio.
+
+Write a factual summary of the most important observable content in 2-4 sentences. Describe the main people, actions, setting, objects, vehicles, visible text, and speech when relevant.
+
+Include fine-grained details such as clothing, vehicle models, license plates, exact quotes, weapons, or hazards only when they are clearly visible or audible. Do not infer identities, relationships, intent, criminality, or events that are not directly supported. Briefly express uncertainty only when it materially affects the description.
+
+Create a chronological timeline covering the full video duration, with at least one event. Use MM:SS timestamps, including for durations over one hour (for example, 75:30 rather than 01:15:30). Treat the beginning of this video segment as 00:00.
+
+Return only valid JSON with this structure:
+
+{
+    "video_summary": "string",
+    "video_event_timeline": [
+        {
+            "timestamp_start": "MM:SS",
+            "timestamp_end": "MM:SS",
+            "description": "string"
+        }
+    ]
+}
