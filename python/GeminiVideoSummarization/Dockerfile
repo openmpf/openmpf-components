@@ -42,8 +42,8 @@ RUN pip3 install --no-cache-dir \
 ARG RUN_TESTS=false
 
 RUN --mount=target=.,readwrite \
-    install-component.sh; \
-    if [ "${RUN_TESTS,,}" == true ]; then python tests/test_gemini.py; fi
+    install-component.sh && \
+    if [ "${RUN_TESTS,,}" == true ]; then python -m unittest discover -s tests -p 'test_*.py' -v; fi
 
 LABEL org.label-schema.license="Apache 2.0" \
       org.label-schema.name="OpenMPF Gemini Video Summarization" \
